@@ -1,7 +1,16 @@
 """
-NSCT Prep - Operating System Quiz App (v2)
+NSCT Prep - Operating System Quiz App (v3)
 ------------------------------------------
-Stack: Python + Streamlit + Groq API (free models) + Generative AI
+Stack: Python + Streamlit + Groq API (free models) / OpenAI GPT-4o + Generative AI
+
+v3 changes:
+  - Added OpenAI GPT-4o as a model option (requested model: openai/gpt-4o).
+    IMPORTANT: GPT-4o is NOT on Groq and is NOT free. Groq does not host
+    gpt-4o - it is OpenAI's own paid model. It needs your OWN OpenAI API
+    key from https://platform.openai.com (billing required), entered in
+    the sidebar / Streamlit secrets as OPENAI_API_KEY.
+    The free Groq models (Llama 3.3 70B, GPT-OSS 120B, etc.) still work
+    exactly as before with a free Groq key - one key works for all of them.
 
 v2 changes:
   - Quiz is now generated STRICTLY from the official HEC course outline
@@ -45,6 +54,11 @@ try:
 except ImportError:
     Groq = None
 
+try:
+    from openai import OpenAI
+except ImportError:
+    OpenAI = None
+
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
@@ -55,6 +69,13 @@ FREE_MODELS = {
     "Llama 3.1 8B Instant (fastest, free)": "llama-3.1-8b-instant",
     "GPT-OSS 120B (free)": "openai/gpt-oss-120b",
     "GPT-OSS 20B (free, fast)": "openai/gpt-oss-20b",
+}
+
+# GPT-4o is OpenAI's own model - it is NOT available on Groq and NOT free.
+# It needs an OpenAI API key (platform.openai.com, paid / billing required).
+OPENAI_MODELS = {
+    "GPT-4o (OpenAI, paid)": "gpt-4o",
+    "GPT-4o Mini (OpenAI, paid, cheaper)": "gpt-4o-mini",
 }
 
 PASS_PERCENT = 50
@@ -279,15 +300,15 @@ DEMO_QUESTIONS = [
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-def get_api_key(sidebar_key: str = "") -> str:
+def get_api_key(sidebar_key: str = "", secret_name: str = "GROQ_API_KEY") -> str:
     if sidebar_key.strip():
         return sidebar_key.strip()
     try:
-        if "GROQ_API_KEY" in st.secrets:
-            return str(st.secrets["GROQ_API_KEY"]).strip()
+        if secret_name in st.secrets:
+            return str(st.secrets[secret_name]).strip()
     except Exception:
         pass
-    return os.getenv("GROQ_API_KEY", "").strip()
+    return os.getenv(secret_name, "").strip()
 
 
 def extract_json(text: str):
@@ -406,23 +427,35 @@ Rules:
 Vary the position of the correct option across questions."""
 
 
-def generate_questions(api_key: str, model_id: str, topic: str, difficulty: str, num_questions: int, mode: str):
-    if Groq is None:
-        raise RuntimeError("The 'groq' package is not installed. Run: pip install -r requirements.txt")
-
-    client = Groq(api_key=api_key)
-    response = client.chat.completions.create(
-        model=model_id,
-        messages=[
-            {
-                "role": "system",
-                "content": "You generate high-quality exam MCQs strictly from a given syllabus outline and reply with valid JSON only.",
-            },
-            {"role": "user", "content": build_prompt(topic, difficulty, num_questions, mode)},
-        ],
-        temperature=0.7,
-        max_tokens=4096,
-    )
+def generate_questions(api_key: str, model_id: str, topic: str, difficulty: str, num_questions: int, mode: str, provider: str = "Groq (free)"):
+    messages = [
+        {
+            "role": "system",
+            "content": "You generate high-quality exam MCQs strictly from a given syllabus outline and reply with valid JSON only.",
+        },
+        {"role": "user", "content": build_prompt(topic, difficulty, num_questions, mode)},
+    ]
+    if provider.startswith("OpenAI"):
+        if OpenAI is None:
+            raise RuntimeError("The 'openai' package is not installed. Run: pip install -r requirements.txt")
+        client = OpenAI(api_key=api_key)
+        response = client.chat.completions.create(
+            model=model_id,
+            messages=messages,
+            temperature=0.7,
+            max_tokens=4096,
+            response_format={"type": "json_object"},
+        )
+    else:
+        if Groq is None:
+            raise RuntimeError("The 'groq' package is not installed. Run: pip install -r requirements.txt")
+        client = Groq(api_key=api_key)
+        response = client.chat.completions.create(
+            model=model_id,
+            messages=messages,
+            temperature=0.7,
+            max_tokens=4096,
+        )
     content = response.choices[0].message.content or ""
     return validate_questions(extract_json(content), num_questions)
 
@@ -453,7 +486,7 @@ st.set_page_config(page_title="NSCT Prep - Operating System Quiz", page_icon="�
 st.title("💻 NSCT Prep - Operating System Quiz")
 st.caption(
     "National Skill Competency Test (NSCT) practice • Subject 1: Operating System • "
-    "Built on the official HEC course outline + April 2026 past-paper style • Questions generated live by Generative AI (Groq)"
+    "Built on the official HEC course outline + April 2026 past-paper style • Questions generated live by Generative AI (Groq free, or OpenAI GPT-4o)"
 )
 
 with st.expander("📚 Official HEC Course Outline - Operating Systems (this quiz follows this)"):
@@ -477,15 +510,30 @@ with st.expander("🗂️ Past Paper Profile - NSCT April 2026"):
 
 with st.sidebar:
     st.header("⚙️ Settings")
-    sidebar_key = st.text_input(
-        "Your Groq API Key",
-        type="password",
-        help="Get your OWN free key at https://console.groq.com (API Keys -> Create API Key). No card needed.",
-        placeholder="gsk_...",
-    )
-    st.caption("Free key: console.groq.com → sign up → API Keys → Create API Key → paste here.")
-    model_label = st.selectbox("AI Model (free on Groq)", list(FREE_MODELS.keys()))
-    model_id = FREE_MODELS[model_label]
+    provider = st.selectbox("Provider", ["Groq (free)", "OpenAI - GPT-4o (paid)"])
+    if provider.startswith("OpenAI"):
+        st.warning("GPT-4o is OpenAI's paid model - it is NOT on Groq and NOT free. It needs your own OpenAI key with billing.")
+        sidebar_key = st.text_input(
+            "Your OpenAI API Key",
+            type="password",
+            help="Get your OWN key at https://platform.openai.com -> API Keys. Billing / paid credit required for GPT-4o.",
+            placeholder="sk-...",
+        )
+        st.caption("OpenAI key: platform.openai.com → sign up → add billing → API Keys → Create → paste here.")
+        model_label = st.selectbox("AI Model (OpenAI)", list(OPENAI_MODELS.keys()))
+        model_id = OPENAI_MODELS[model_label]
+        secret_name = "OPENAI_API_KEY"
+    else:
+        sidebar_key = st.text_input(
+            "Your Groq API Key",
+            type="password",
+            help="Get your OWN free key at https://console.groq.com (API Keys -> Create API Key). No card needed.",
+            placeholder="gsk_...",
+        )
+        st.caption("Free key: console.groq.com → sign up → API Keys → Create API Key → paste here.")
+        model_label = st.selectbox("AI Model (free on Groq)", list(FREE_MODELS.keys()))
+        model_id = FREE_MODELS[model_label]
+        secret_name = "GROQ_API_KEY"
 
     st.divider()
     mode = st.selectbox("Quiz Mode", QUIZ_MODES)
@@ -493,11 +541,11 @@ with st.sidebar:
     difficulty = st.selectbox("Difficulty", ["Mixed", "Easy", "Medium", "Hard"])
     num_questions = st.slider("Number of questions", min_value=5, max_value=20, value=10, step=5)
 
-    api_key = get_api_key(sidebar_key)
+    api_key = get_api_key(sidebar_key, secret_name)
     if api_key:
-        st.success("Groq API key found ✅")
+        st.success(f"{'OpenAI' if provider.startswith('OpenAI') else 'Groq'} API key found ✅")
     else:
-        st.warning("No API key yet. Add your free key above, or use the Demo Quiz below.")
+        st.warning("No API key yet. Add your key above, or use the Demo Quiz below.")
 
 # --- Start screen -----------------------------------------------------------
 if "questions" not in st.session_state:
@@ -514,11 +562,14 @@ if "questions" not in st.session_state:
     with col1:
         if st.button("🤖 Generate Quiz with AI", type="primary", use_container_width=True):
             if not api_key:
-                st.error("Please add your own free Groq API key in the sidebar first (console.groq.com → API Keys).")
+                if provider.startswith("OpenAI"):
+                    st.error("Please add your own OpenAI API key in the sidebar first (platform.openai.com → API Keys). A Groq key will NOT work for GPT-4o.")
+                else:
+                    st.error("Please add your own free Groq API key in the sidebar first (console.groq.com → API Keys).")
             else:
                 with st.spinner("AI is generating your quiz from the HEC outline..."):
                     try:
-                        questions = generate_questions(api_key, model_id, topic, difficulty, num_questions, mode)
+                        questions = generate_questions(api_key, model_id, topic, difficulty, num_questions, mode, provider)
                         random.shuffle(questions)
                         st.session_state.questions = questions
                         st.session_state.submitted = False
@@ -631,7 +682,7 @@ else:
 
 st.divider()
 st.caption(
-    "Built with Python + Streamlit + Groq (free Llama / GPT-OSS models) for NSCT preparation. "
+    "Built with Python + Streamlit + Groq (free Llama / GPT-OSS models) or OpenAI GPT-4o (paid) for NSCT preparation. "
     "Outline source: HEC NSCT specification. Past-paper mode is based on candidate-reported style - "
     "HEC has not officially released past papers. More subjects can be added next."
 )

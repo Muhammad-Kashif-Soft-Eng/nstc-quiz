@@ -583,10 +583,22 @@ st.markdown(
     """
     <style>
       .stApp { background: linear-gradient(180deg,#eef2ff 0%,#f8fafc 45%,#ecfeff 100%); }
-      [data-testid="stSidebar"] { background: linear-gradient(180deg,#1e1b4b 0%,#312e81 55%,#0f766e 130%); }
-      [data-testid="stSidebar"] * { color: #eef2ff !important; }
-      [data-testid="stSidebar"] input, [data-testid="stSidebar"] [data-baseweb="select"] > div {
-          background: rgba(255,255,255,.12) !important; border-radius: 10px !important; }
+      [data-testid="stSidebar"] { background: linear-gradient(180deg,#eef2ff 0%,#fdf4ff 60%,#ecfeff 100%);
+          border-right: 1px solid #e2e8f0; }
+      [data-testid="stSidebar"] h1, [data-testid="stSidebar"] h2, [data-testid="stSidebar"] h3 { color: #312e81 !important; }
+      [data-testid="stSidebar"] label, [data-testid="stSidebar"] label * { color: #1e293b !important; font-weight: 600; }
+      [data-testid="stSidebar"] p, [data-testid="stSidebar"] small { color: #475569 !important; }
+      /* Controls keep WHITE boxes with DARK text so values stay readable */
+      [data-testid="stSidebar"] [data-baseweb="select"] > div {
+          background: #ffffff !important; border: 1.5px solid #c7d2fe !important; border-radius: 12px !important; }
+      [data-testid="stSidebar"] [data-baseweb="select"] * { color: #1e293b !important; }
+      [data-testid="stSidebar"] [data-baseweb="select"] svg { fill: #4f46e5 !important; }
+      [data-testid="stSidebar"] input {
+          background: #ffffff !important; color: #1e293b !important;
+          border: 1.5px solid #c7d2fe !important; border-radius: 12px !important; }
+      [data-testid="stSidebar"] input::placeholder { color: #94a3b8 !important; }
+      [data-testid="stSidebar"] button[title="Show password"], [data-testid="stSidebar"] button[title="Hide password"] { color: #4f46e5 !important; }
+      [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p { color: #312e81 !important; }
       .hero { background: linear-gradient(120deg,#4f46e5 0%,#7c3aed 45%,#db2777 90%);
               border-radius: 22px; padding: 30px 34px; color: white; margin-bottom: 18px;
               box-shadow: 0 18px 40px rgba(79,70,229,.35); }

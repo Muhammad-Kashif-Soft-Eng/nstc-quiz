@@ -1,21 +1,36 @@
 """
-NSCT Prep - Operating System Quiz App
--------------------------------------
+NSCT Prep - Operating System Quiz App (v2)
+------------------------------------------
 Stack: Python + Streamlit + Groq API (free models) + Generative AI
+
+v2 changes:
+  - Quiz is now generated STRICTLY from the official HEC course outline
+    for Operating Systems (NSCT 2027 specification + HEC Areas of
+    Competencies list) - the 12 official topics are built into the app
+    and shown on screen.
+  - New "Past Paper Style (April 2026)" mode: mimics the style, topic
+    weightage and question types reported from the April 2026 NSCT
+    sitting (the first / past NSCT paper).
+    NOTE: HEC has NOT officially released past papers. This mode is
+    based on candidate-reported questions and the published pattern -
+    it generates NEW questions in that style, it does not copy an
+    official paper.
 
 How to run:
     1. pip install -r requirements.txt
-    2. Get a FREE Groq API key from https://console.groq.com/keys
+    2. Get your OWN free Groq API key (takes 1 minute, no card needed):
+         https://console.groq.com  ->  API Keys  ->  Create API Key
     3. Set it in any ONE of these ways:
          - Paste it in the sidebar of the app, OR
-         - Create .streamlit/secrets.toml with:  GROQ_API_KEY = "your_key"
+         - Streamlit Cloud: App settings -> Secrets -> GROQ_API_KEY = "gsk_..."
+         - Local: .streamlit/secrets.toml with GROQ_API_KEY = "gsk_..."
          - Or set environment variable GROQ_API_KEY
     4. streamlit run app.py
 
 Deploy on Streamlit Cloud (from GitHub):
     - Push app.py + requirements.txt to a GitHub repo
-    - Go to https://share.streamlit.io -> New app -> select repo -> app.py
-    - In Advanced settings / Secrets, add:  GROQ_API_KEY = "your_key"
+    - https://share.streamlit.io -> New app -> select repo -> app.py
+    - In Secrets, add your own: GROQ_API_KEY = "gsk_..."
 """
 
 import json
@@ -42,23 +57,116 @@ FREE_MODELS = {
     "GPT-OSS 20B (free, fast)": "openai/gpt-oss-20b",
 }
 
-OS_TOPICS = [
-    "All Topics (Mixed)",
-    "Processes and Threads",
-    "CPU Scheduling",
-    "Deadlock",
-    "Synchronization and Semaphores",
-    "Memory Management",
-    "Virtual Memory and Paging",
-    "File Systems",
-    "Disk Scheduling",
-    "Protection and Security",
-]
-
 PASS_PERCENT = 50
 
+# ---------------------------------------------------------------------------
+# OFFICIAL HEC COURSE OUTLINE - OPERATING SYSTEMS
+# Sources:
+#  - HEC NSCT 2027 specification (Operating Systems, Section I core course,
+#    10% of Section I = 7.5% of Part A)
+#  - HEC "Areas of Competencies" list (2026 test: Operating Systems = 5%)
+# The 12 topic names below are the official HEC topics. "weight" is the
+# relative coverage used to distribute questions in a full-outline quiz
+# (based on the published NSCT preparation coverage targets for OS).
+# ---------------------------------------------------------------------------
+HEC_OS_OUTLINE = [
+    {
+        "topic": "Introduction to Operating Systems",
+        "weight": 10,
+        "subtopics": "OS basics, goals and functions of an OS, OS services, system calls and their types, bootstrap program, interrupts vs traps",
+    },
+    {
+        "topic": "Operating System Structures",
+        "weight": 12,
+        "subtopics": "OS structures: simple, layered, monolithic kernel, microkernel, modules, hybrid systems, virtual machines (introduction)",
+    },
+    {
+        "topic": "Process Management",
+        "weight": 15,
+        "subtopics": "Process concept, process states and PCB, process scheduling queues, context switch, operations on processes (fork, creation, termination), inter-process communication (shared memory, message passing)",
+    },
+    {
+        "topic": "CPU Scheduling",
+        "weight": 15,
+        "subtopics": "Scheduling criteria, FCFS, SJF/SRTF, Round Robin, Priority scheduling, multilevel queue and multilevel feedback queue, average waiting/turnaround time numericals, thread and multiple-processor scheduling basics",
+    },
+    {
+        "topic": "Thread Management",
+        "weight": 10,
+        "subtopics": "Multithreaded programming, benefits of threads, multicore programming, multithreading models (many-to-one, one-to-one, many-to-many), threading issues (fork/exec, signal handling, thread pools, TLS)",
+    },
+    {
+        "topic": "Concurrency and Synchronization",
+        "weight": 15,
+        "subtopics": "Race conditions, critical-section problem and its 3 requirements, Peterson's solution, synchronization hardware, mutex locks, semaphores (binary/counting), monitors, classic problems (bounded-buffer, readers-writers, dining philosophers)",
+    },
+    {
+        "topic": "Deadlocks",
+        "weight": 12,
+        "subtopics": "Deadlock characterization, 4 Coffman conditions, resource allocation graphs, deadlock prevention, avoidance (Banker's algorithm, safe/unsafe states), detection and recovery",
+    },
+    {
+        "topic": "Memory Management",
+        "weight": 15,
+        "subtopics": "Swapping, contiguous memory allocation, fragmentation (internal/external), segmentation, paging, page tables, TLB, effective access time numericals, virtual memory, demand paging, page faults, page replacement (FIFO, OPT, LRU, Clock), Belady's anomaly, thrashing, memory-mapped files",
+    },
+    {
+        "topic": "File System Management",
+        "weight": 12,
+        "subtopics": "File concepts and access methods, directory structure and implementation, file-system mounting, file sharing and protection, file-system implementation, allocation methods (contiguous, linked, indexed), free-space management",
+    },
+    {
+        "topic": "Secondary Storage Management",
+        "weight": 6,
+        "subtopics": "Disk structure, disk scheduling (FCFS, SSTF, SCAN, C-SCAN, LOOK, C-LOOK) with seek-time numericals, swap-space management, RAID basics",
+    },
+    {
+        "topic": "Input / Output Systems",
+        "weight": 6,
+        "subtopics": "I/O hardware, polling vs interrupts, DMA, I/O software layers, spooling, device drivers and interfaces",
+    },
+    {
+        "topic": "Protection and Security",
+        "weight": 5,
+        "subtopics": "Goals of protection, principle of least privilege, access matrix and access control, OS security problems and defenses, virtual machines and OS security",
+    },
+]
+
+OS_TOPICS = ["All Topics (Full HEC Outline)"] + [t["topic"] for t in HEC_OS_OUTLINE]
+
+# ---------------------------------------------------------------------------
+# PAST PAPER PROFILE - NSCT April 2026 (the first / past sitting)
+# HEC has NOT officially released the paper. This profile is built from
+# candidate-reported questions and the published 2026 pattern, and is used
+# only to STYLE new AI-generated questions - never to copy a real paper.
+# ---------------------------------------------------------------------------
+PAST_PAPER_PROFILE = {
+    "sitting": "April 2026 (first NSCT sitting, held 4-5 April 2026)",
+    "test_total": "100 marks, computer-based, conducted by Virtual University for HEC",
+    "os_weight": "Operating Systems = 5% of the 2026 test (about 5 questions in a 100-question paper)",
+    "os_national_average": "33.8% - the LOWEST scoring area nationally in 2026, so OS questions were tougher / more terminology-tricky than students expected",
+    "question_types": [
+        "Conceptual - direct concept and terminology checks (the largest share)",
+        "Scenario-Based - a short real situation is given, choose the correct concept/algorithm",
+        "Numerical / Code-Logic - scheduling averages, page-fault counts, disk seek time, fork() output, semaphore values",
+    ],
+    "tricky_points": [
+        "Very close options that differ by one word (e.g. 'no preemption' vs 'preemption' in Coffman conditions)",
+        "NOT / EXCEPT style questions were common",
+        "Numericals on Round Robin / SJF average waiting time, FIFO/LRU page faults, and C-SCAN seek time",
+        "Terminology traps: process vs thread, paging vs segmentation, internal vs external fragmentation, thrashing",
+    ],
+    "disclaimer": "HEC has not officially released NSCT past papers. This mode generates NEW questions in the reported style of the April 2026 paper - it is not the actual paper.",
+}
+
+QUIZ_MODES = [
+    "HEC Outline Quiz",
+    "Past Paper Style (April 2026)",
+    "Mixed (Outline + Past Paper Style)",
+]
+
 # Built-in demo quiz - lets the app (and the result screen) work even
-# without a Groq API key.
+# without a Groq API key. Topics use the official HEC topic names.
 DEMO_QUESTIONS = [
     {
         "question": "Which of the following is NOT a function of an operating system?",
@@ -70,7 +178,7 @@ DEMO_QUESTIONS = [
         ],
         "answer": 2,
         "explanation": "Compiling is the job of a compiler, not the OS. The OS manages memory, processes and files.",
-        "topic": "Introduction",
+        "topic": "Introduction to Operating Systems",
     },
     {
         "question": "In Round Robin scheduling, what happens when a process's time quantum expires?",
@@ -94,7 +202,7 @@ DEMO_QUESTIONS = [
         ],
         "answer": 2,
         "explanation": "Deadlock needs: mutual exclusion, hold and wait, NO preemption, and circular wait. Preemption actually prevents deadlock.",
-        "topic": "Deadlock",
+        "topic": "Deadlocks",
     },
     {
         "question": "What is 'thrashing' in virtual memory systems?",
@@ -106,21 +214,21 @@ DEMO_QUESTIONS = [
         ],
         "answer": 1,
         "explanation": "Thrashing happens when processes do not have enough frames, causing constant page faults so the CPU mostly waits for paging instead of doing useful work.",
-        "topic": "Virtual Memory and Paging",
+        "topic": "Memory Management",
     },
     {
         "question": "Which page replacement algorithm can suffer from Belady's Anomaly?",
         "options": ["LRU", "Optimal (OPT)", "FIFO", "Clock"],
         "answer": 2,
         "explanation": "FIFO can suffer from Belady's Anomaly: increasing the number of frames can increase page faults. LRU and OPT never do.",
-        "topic": "Virtual Memory and Paging",
+        "topic": "Memory Management",
     },
     {
         "question": "A semaphore with an initial value of 1 used to protect a critical section is called a:",
         "options": ["Counting semaphore", "Binary semaphore / mutex", "Spinlock semaphore", "Barrier semaphore"],
         "answer": 1,
         "explanation": "A binary semaphore (value 0 or 1) works like a mutex to allow only one process into the critical section at a time.",
-        "topic": "Synchronization and Semaphores",
+        "topic": "Concurrency and Synchronization",
     },
     {
         "question": "In a paged memory system, the logical address is divided into:",
@@ -139,7 +247,7 @@ DEMO_QUESTIONS = [
         "options": ["SSTF", "SCAN", "C-SCAN", "FCFS"],
         "answer": 2,
         "explanation": "C-SCAN (Circular SCAN) serves requests in one direction only, then returns to the beginning, giving more uniform wait times than SCAN.",
-        "topic": "Disk Scheduling",
+        "topic": "Secondary Storage Management",
     },
     {
         "question": "What does the fork() system call do in Unix/Linux?",
@@ -151,7 +259,7 @@ DEMO_QUESTIONS = [
         ],
         "answer": 1,
         "explanation": "fork() creates a child process that is an almost identical copy of the parent; it returns 0 in the child and the child's PID in the parent.",
-        "topic": "Processes and Threads",
+        "topic": "Process Management",
     },
     {
         "question": "Internal fragmentation occurs in which memory allocation scheme?",
@@ -233,28 +341,61 @@ def validate_questions(data, num_questions: int):
     return cleaned[:num_questions]
 
 
-def generate_questions(api_key: str, model_id: str, topic: str, difficulty: str, num_questions: int):
-    if Groq is None:
-        raise RuntimeError("The 'groq' package is not installed. Run: pip install -r requirements.txt")
+def outline_text(selected_topic: str) -> str:
+    """The HEC outline text that is fed to the AI (full or one topic)."""
+    lines = []
+    for item in HEC_OS_OUTLINE:
+        if selected_topic in ("All Topics (Full HEC Outline)", item["topic"]):
+            lines.append(f"- {item['topic']} (relative weight {item['weight']}): {item['subtopics']}")
+    return "\n".join(lines)
 
-    client = Groq(api_key=api_key)
 
-    topic_instruction = (
-        "Cover all major Operating System topics in a balanced way."
-        if topic == "All Topics (Mixed)"
-        else f"Focus all questions on this topic: {topic}."
-    )
+def build_prompt(topic: str, difficulty: str, num_questions: int, mode: str) -> str:
+    outline = outline_text(topic)
 
-    prompt = f"""You are an expert examiner for the National Skill Competency Test (NSCT) Pakistan.
-Create a quiz on the subject "{SUBJECT}" for final-year BS Computing/IT students.
+    if topic == "All Topics (Full HEC Outline)":
+        scope_rule = (
+            "Distribute the questions across ALL 12 HEC topics below, roughly in "
+            "proportion to their relative weights (heavier topics get more questions). "
+            "Do NOT ask anything outside this outline."
+        )
+    else:
+        scope_rule = (
+            f"Ask questions ONLY from this HEC topic and its subtopics: {topic}. "
+            "Do NOT ask anything outside this outline entry."
+        )
+
+    mode_rule = ""
+    if mode in ("Past Paper Style (April 2026)", "Mixed (Outline + Past Paper Style)"):
+        types = "\n".join(f"  * {t}" for t in PAST_PAPER_PROFILE["question_types"])
+        traps = "\n".join(f"  * {t}" for t in PAST_PAPER_PROFILE["tricky_points"])
+        share = "ALL" if mode.startswith("Past") else "ABOUT HALF"
+        mode_rule = f"""
+PAST PAPER STYLE - {share} of the questions must imitate the style reported
+from the NSCT paper held in {PAST_PAPER_PROFILE['sitting']}:
+  * Test profile: {PAST_PAPER_PROFILE['test_total']}; {PAST_PAPER_PROFILE['os_weight']}.
+  * Question types used in that paper:
+{types}
+  * Known tricky points from that paper - reproduce this difficulty style:
+{traps}
+  * Generate NEW original questions in that style. Do NOT claim they are
+    actual past-paper questions."""
+
+    return f"""You are an expert examiner for the National Skill Competency Test (NSCT) Pakistan, conducted by HEC.
+Create a quiz on the subject "{SUBJECT}" for final-year BS Computing/IT students, STRICTLY from the official HEC course outline below.
+
+OFFICIAL HEC COURSE OUTLINE - OPERATING SYSTEMS:
+{outline}
 
 Rules:
 - Exactly {num_questions} multiple-choice questions.
 - Difficulty: {difficulty}.
-- {topic_instruction}
-- Questions must test concepts and problem-solving (including numericals where suitable, e.g. scheduling averages, page faults), NOT just definitions.
+- {scope_rule}
+- Questions must test concepts and problem-solving (including numericals where the outline allows, e.g. scheduling averages, page faults, disk seek time), NOT just definitions.
 - Each question has exactly 4 options and exactly ONE correct option.
 - Add a short 1-2 line explanation for the correct answer.
+- Set "topic" to the exact HEC topic name (from the outline above) the question belongs to.
+{mode_rule}
 - Respond with ONLY valid JSON, no markdown, no extra text, in exactly this format:
 
 {{"questions": [
@@ -264,11 +405,20 @@ Rules:
 "answer" is the 0-based index (0, 1, 2 or 3) of the correct option.
 Vary the position of the correct option across questions."""
 
+
+def generate_questions(api_key: str, model_id: str, topic: str, difficulty: str, num_questions: int, mode: str):
+    if Groq is None:
+        raise RuntimeError("The 'groq' package is not installed. Run: pip install -r requirements.txt")
+
+    client = Groq(api_key=api_key)
     response = client.chat.completions.create(
         model=model_id,
         messages=[
-            {"role": "system", "content": "You generate high-quality exam MCQs and reply with valid JSON only."},
-            {"role": "user", "content": prompt},
+            {
+                "role": "system",
+                "content": "You generate high-quality exam MCQs strictly from a given syllabus outline and reply with valid JSON only.",
+            },
+            {"role": "user", "content": build_prompt(topic, difficulty, num_questions, mode)},
         ],
         temperature=0.7,
         max_tokens=4096,
@@ -301,21 +451,45 @@ def grade_message(percent: float) -> str:
 st.set_page_config(page_title="NSCT Prep - Operating System Quiz", page_icon="💻", layout="centered")
 
 st.title("💻 NSCT Prep - Operating System Quiz")
-st.caption("National Skill Competency Test (NSCT) practice • Subject 1: Operating System • Questions generated live by Generative AI (Groq)")
+st.caption(
+    "National Skill Competency Test (NSCT) practice • Subject 1: Operating System • "
+    "Built on the official HEC course outline + April 2026 past-paper style • Questions generated live by Generative AI (Groq)"
+)
+
+with st.expander("📚 Official HEC Course Outline - Operating Systems (this quiz follows this)"):
+    st.write(
+        "Operating Systems is a Section I core course in the HEC NSCT 2027 specification "
+        "(10% of Section I = 7.5% of Part A; it was 5% in the 2026 test). "
+        "The AI is only allowed to ask from these 12 topics:"
+    )
+    for i, item in enumerate(HEC_OS_OUTLINE, start=1):
+        st.markdown(f"**{i}. {item['topic']}** — {item['subtopics']}")
+
+with st.expander("🗂️ Past Paper Profile - NSCT April 2026"):
+    st.write(f"**Sitting:** {PAST_PAPER_PROFILE['sitting']}")
+    st.write(f"**Test:** {PAST_PAPER_PROFILE['test_total']}")
+    st.write(f"**OS weightage:** {PAST_PAPER_PROFILE['os_weight']}")
+    st.write(f"**How students scored:** OS national average was {PAST_PAPER_PROFILE['os_national_average']}")
+    st.write("**Question types reported:**")
+    for t in PAST_PAPER_PROFILE["question_types"]:
+        st.write(f"- {t}")
+    st.warning(PAST_PAPER_PROFILE["disclaimer"])
 
 with st.sidebar:
     st.header("⚙️ Settings")
     sidebar_key = st.text_input(
-        "Groq API Key",
+        "Your Groq API Key",
         type="password",
-        help="Free key from https://console.groq.com/keys - or set GROQ_API_KEY in Streamlit Secrets.",
+        help="Get your OWN free key at https://console.groq.com (API Keys -> Create API Key). No card needed.",
         placeholder="gsk_...",
     )
+    st.caption("Free key: console.groq.com → sign up → API Keys → Create API Key → paste here.")
     model_label = st.selectbox("AI Model (free on Groq)", list(FREE_MODELS.keys()))
     model_id = FREE_MODELS[model_label]
 
     st.divider()
-    topic = st.selectbox("Topic", OS_TOPICS)
+    mode = st.selectbox("Quiz Mode", QUIZ_MODES)
+    topic = st.selectbox("HEC Topic", OS_TOPICS)
     difficulty = st.selectbox("Difficulty", ["Mixed", "Easy", "Medium", "Hard"])
     num_questions = st.slider("Number of questions", min_value=5, max_value=20, value=10, step=5)
 
@@ -323,26 +497,28 @@ with st.sidebar:
     if api_key:
         st.success("Groq API key found ✅")
     else:
-        st.warning("No API key yet. Add one above, or use the Demo Quiz below.")
+        st.warning("No API key yet. Add your free key above, or use the Demo Quiz below.")
 
 # --- Start screen -----------------------------------------------------------
 if "questions" not in st.session_state:
     st.subheader("Start a new quiz")
     st.write(
-        f"The AI will generate **{num_questions} fresh MCQs** on **{SUBJECT}** "
-        f"({topic}, {difficulty} difficulty). Answer all of them and submit to see your result, "
-        "your score per topic, and an explanation for every question."
+        f"Mode: **{mode}** • Topic: **{topic}** • Difficulty: **{difficulty}** • "
+        f"The AI will generate **{num_questions} fresh MCQs** strictly from the HEC outline. "
+        "Answer all of them and submit to see your result, topic-wise breakdown, and an explanation for every question."
     )
+    if mode != "HEC Outline Quiz":
+        st.info(PAST_PAPER_PROFILE["disclaimer"])
 
     col1, col2 = st.columns(2)
     with col1:
         if st.button("🤖 Generate Quiz with AI", type="primary", use_container_width=True):
             if not api_key:
-                st.error("Please add your free Groq API key in the sidebar first (https://console.groq.com/keys).")
+                st.error("Please add your own free Groq API key in the sidebar first (console.groq.com → API Keys).")
             else:
-                with st.spinner("AI is generating your quiz..."):
+                with st.spinner("AI is generating your quiz from the HEC outline..."):
                     try:
-                        questions = generate_questions(api_key, model_id, topic, difficulty, num_questions)
+                        questions = generate_questions(api_key, model_id, topic, difficulty, num_questions, mode)
                         random.shuffle(questions)
                         st.session_state.questions = questions
                         st.session_state.submitted = False
@@ -368,7 +544,7 @@ else:
         with st.form("quiz_form"):
             for i, q in enumerate(questions):
                 st.markdown(f"**Q{i + 1}. {q['question']}**")
-                st.caption(f"Topic: {q['topic']}")
+                st.caption(f"HEC Topic: {q['topic']}")
                 st.radio(
                     "Choose one:",
                     options=list(range(4)),
@@ -414,7 +590,7 @@ else:
         else:
             st.error(grade_message(percent))
 
-        # Topic-wise breakdown
+        # Topic-wise breakdown (by official HEC topic)
         topic_stats = {}
         for i, q in enumerate(questions):
             t = q["topic"]
@@ -423,7 +599,7 @@ else:
             if st.session_state.get(f"q_{i}") == q["answer"]:
                 topic_stats[t][0] += 1
         if len(topic_stats) > 1:
-            st.markdown("**Topic-wise performance:**")
+            st.markdown("**Topic-wise performance (HEC outline topics):**")
             for t, (correct, asked) in sorted(topic_stats.items()):
                 st.write(f"- {t}: {correct}/{asked} correct")
 
@@ -454,4 +630,8 @@ else:
                 st.rerun()
 
 st.divider()
-st.caption("Built with Python + Streamlit + Groq (free Llama / GPT-OSS models) for NSCT preparation. More subjects can be added next.")
+st.caption(
+    "Built with Python + Streamlit + Groq (free Llama / GPT-OSS models) for NSCT preparation. "
+    "Outline source: HEC NSCT specification. Past-paper mode is based on candidate-reported style - "
+    "HEC has not officially released past papers. More subjects can be added next."
+)
